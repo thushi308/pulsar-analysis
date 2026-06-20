@@ -4,8 +4,9 @@ Libraries You Need!
     2. numpy
     3. cupy (for GPU acceleration)
     4. matplotlib
+    5. pyqtgraph
 
-Usage: python3 script_name.py data_filename.fil period_in_seconds [dispersion_measure_in_(pc cm^-3)]
+Usage: python3 script_name.py data_filename.fil period_start period_end number_of_points_between [dispersion_measure_in_(pc cm^-3)]
 """)
 
 import sys
@@ -54,12 +55,17 @@ shifts = cp.round(delays / tsamp).astype(int)
 max_shift = int(cp.max(shifts))
 new_num_time_bins = data.shape[0] - max_shift
 
-dedispersed_data = cp.zeros((new_num_time_bins, n_channels), dtype=data.dtype)
+# dedispersed_data = cp.zeros((new_num_time_bins, n_channels), dtype=data.dtype)
+
+rows = cp.arange(new_num_time_bins)[:, None]
+cols = cp.arange(n_channels)
+
+dedispersed_data = data[rows + shifts[None, :], cols]
 
 # Slicing is highly efficient in CuPy
-for ch in range(n_channels):
-    s = int(shifts[ch])
-    dedispersed_data[:, ch] = data[s : s + new_num_time_bins, ch]
+# for ch in range(n_channels):
+#     s = int(shifts[ch])
+#     dedispersed_data[:, ch] = data[s : s + new_num_time_bins, ch]
 
 # 4. PULSE PROFILE FOLDING (GPU - Vectorized)
 print("---Calculating Profile---")
@@ -134,38 +140,38 @@ for idx in top_10_indices_sorted:
     print(periods[idx], arr[idx])
 
 
-print("---Plotting and Saving Periodogram---")
-
-# 1. Create the application and main window
-app = pg.mkQApp("Period Search Viewer")
-win = pg.GraphicsLayoutWidget(show=True, title="Pulsar Period Search")
-win.resize(1000, 600)
-
-# 2. Add a plot area to the window
-plot = win.addPlot(title="Periodogram (SNR vs. Trial Period)")
-plot.setLabel('bottom', "Trial Period (s)")
-plot.setLabel('left', "Signal-to-Noise Ratio (SNR)")
-plot.addLegend()
-
-plot.setMouseEnabled(x=True, y=False)
-
-# 3. Plot the data natively in PyQtGraph
-# We use pens to color the lines natively
-plot.plot(periods, average_snr_cpu, pen=pg.mkPen('cyan', width=2), name="Average SNR")
-plot.plot(periods, integrated_snr_cpu, pen=pg.mkPen('yellow', width=2), name="Integrated SNR")
-
-# 4. Force Qt to process the drawing events immediately so it renders before saving
-app.processEvents()
-
-# 5. Export the rendered scene directly to a PNG
-exporter = pg.exporters.ImageExporter(win.scene())
-output_filename = "periodogram_" + filename + ".png"
-exporter.export(output_filename)
-print(f"The periodogram was successfully saved to \"{output_filename}\".")
-
-# 6. Launch the interactive window
-# The script will pause here until you manually close the PyQtGraph window
-pg.exec()
+# print("---Plotting and Saving Periodogram---")
+#
+# # 1. Create the application and main window
+# app = pg.mkQApp("Period Search Viewer")
+# win = pg.GraphicsLayoutWidget(show=True, title="Pulsar Period Search")
+# win.resize(1000, 600)
+#
+# # 2. Add a plot area to the window
+# plot = win.addPlot(title="Periodogram (SNR vs. Trial Period)")
+# plot.setLabel('bottom', "Trial Period (s)")
+# plot.setLabel('left', "Signal-to-Noise Ratio (SNR)")
+# plot.addLegend()
+#
+# plot.setMouseEnabled(x=True, y=False)
+#
+# # 3. Plot the data natively in PyQtGraph
+# # We use pens to color the lines natively
+# plot.plot(periods, average_snr_cpu, pen=pg.mkPen('cyan', width=2), name="Average SNR")
+# plot.plot(periods, integrated_snr_cpu, pen=pg.mkPen('yellow', width=2), name="Integrated SNR")
+#
+# # 4. Force Qt to process the drawing events immediately so it renders before saving
+# app.processEvents()
+#
+# # 5. Export the rendered scene directly to a PNG
+# exporter = pg.exporters.ImageExporter(win.scene())
+# output_filename = "periodogram_" + filename + ".png"
+# exporter.export(output_filename)
+# print(f"The periodogram was successfully saved to \"{output_filename}\".")
+#
+# # 6. Launch the interactive window
+# # The script will pause here until you manually close the PyQtGraph window
+# pg.exec()
 
 # print("---Plotting Profile---")
 # plt.figure(figsize=(10, 6))
