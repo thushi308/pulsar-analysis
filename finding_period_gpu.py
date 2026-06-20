@@ -67,67 +67,72 @@ period_start = float(sys.argv[2])
 period_end = float(sys.argv[3])
 n_points = int(sys.argv[4])
 periods = np.linspace(period_start, period_end, n_points)
-
-# average_snr = cp.zeros(len(periods))
-# integrated_snr = cp.zeros(len(periods))
+period_freqs = 1 / periods
 
 average_snr_cpu = np.zeros(len(periods))
 integrated_snr_cpu = np.zeros(len(periods))
+variance_cpu = np.zeros(len(periods))
 
 d_samples = dedispersed_data.shape[0]
 times = cp.arange(d_samples) * tsamp
+sample_index = cp.arange(d_samples)
 intensity = cp.sum(dedispersed_data, axis=1)
 
-intensity_median = cp.median(intensity)
-intensity_mad = cp.median(cp.abs(intensity - intensity_median))
-intensity_noise_std = 1.4826 * intensity_mad
+# intensity_median = cp.median(intensity)
+# intensity_mad = cp.median(cp.abs(intensity - intensity_median))
+# intensity_noise_std_inv = 1 / (1.4826 * intensity_mad) if intensity_mad > 0 else 0
 
-# def calculate_snr(signal, data):
-#     median = cp.median(data)
-#     mad = cp.median(cp.abs(data - median))
-#     noise_std = 1.4826 * mad
-#     signal_peak = cp.max(signal) - median
-#     snr = signal_peak / noise_std
-#     return snr
-
+tsamp_inv = 1 / tsamp
 for i in range(len(periods)):
     period = periods[i]
-    n_phase_bins = int(period / tsamp)
-    
+    # n_phase_bins = int(period / tsamp)
+    n_phase_bins = int(period * tsamp_inv)
 
-    # Vectorized phase calculation
-     
-    phases = (times % period) / period
+    rotation_indices = times * period_freqs[i]
+    phases = rotation_indices - cp.floor(rotation_indices)
+    # phases = (times % period) / period
     phase_indices = (phases * n_phase_bins).astype(int)
-
-    # Collapse frequency channels
-    
 
     # Vectorized folding using bincount instead of a slow Python for-loop
     profile = cp.bincount(phase_indices, weights=intensity, minlength=n_phase_bins)
     counts = cp.bincount(phase_indices, minlength=n_phase_bins)
     profile /= cp.maximum(counts, 1) # Prevent division by zero just in case
 
-    signal_peak_avg = cp.max(profile) - intensity_median
-    avg_snr = signal_peak_avg / intensity_noise_std
-    average_snr_cpu[i] = float(avg_snr) # Store directly to CPU array
 
-    # --- Calculate Integrated SNR ---
-    # Compare folded profile peak to the folded profile background noise
-    prof_median = cp.median(profile)
-    prof_mad = cp.median(cp.abs(profile - prof_median))
-    
-    # Prevent division by zero if the profile is perfectly flat
-    if prof_mad == 0:
-        integrated_snr_cpu[i] = 0.0
-    else:
-        prof_noise_std = 1.4826 * prof_mad
-        signal_peak_int = cp.max(profile) - prof_median
-        int_snr = signal_peak_int / prof_noise_std
-        integrated_snr_cpu[i] = float(int_snr)
+    variance_cpu[i] = float(profile.var())
 
-print(average_snr_cpu)
-print(integrated_snr_cpu)
+
+    # signal_peak_avg = cp.max(profile) - intensity_median
+    # avg_snr = signal_peak_avg * intensity_noise_std_inv
+    # average_snr_cpu[i] = float(avg_snr) # Store directly to CPU array
+    #
+    # # --- Calculate Integrated SNR ---
+    # # Compare folded profile peak to the folded profile background noise
+    # prof_median = cp.median(profile)
+    # prof_mad = cp.median(cp.abs(profile - prof_median))
+    # if prof_mad == 0:
+    #     integrated_snr_cpu[i] = 0.0
+    # else:
+    #     prof_noise_std = 1.4826 * prof_mad
+    #     signal_peak_int = cp.max(profile) - prof_median
+    #     int_snr = signal_peak_int / prof_noise_std
+    #     integrated_snr_cpu[i] = float(int_snr)
+    #
+    # prof_mean = cp.mean(profile)
+    # prof_std = cp.std(profile)
+    # if prof_std == 0:
+    #     integrated_snr_cpu[i] = 0.0
+    # else:
+    #     integrated_snr_cpu[i] = float(cp.max(profile)-prof_mean/prof_std)
+
+# print(average_snr_cpu)
+# print(integrated_snr_cpu)
+# print(variance_cpu)
+arr = variance_cpu
+top_10_indices_sorted = np.argsort(arr)[-10:][::-1]
+for idx in top_10_indices_sorted:
+    print(periods[idx], arr[idx])
+
 
 print("---Plotting and Saving Periodogram---")
 
@@ -162,73 +167,6 @@ print(f"The periodogram was successfully saved to \"{output_filename}\".")
 # The script will pause here until you manually close the PyQtGraph window
 pg.exec()
 
-# # Move processed data back to CPU for Matplotlib
-# print("Transferring data back to CPU for plotting...")
-# dedispersed_data_cpu = dedispersed_data.get()
-# profile_cpu = profile.get()
-# freqs_cpu = freqs.get()
-#
-# print("---Launching Interactive Viewer---")
-#
-# # Create the application and main window
-# app = pg.mkQApp("Pulsar Viewer")
-# win = pg.GraphicsLayoutWidget(show=True, title="Pulsar Dynamic Spectra")
-# win.resize(1000, 600)
-#
-# # Add a plot area
-# plot = win.addPlot(title="Interactive Waterfall Plot")
-# plot.setLabel('bottom', "Time Bin")
-# plot.setLabel('left', "Frequency Channel")
-#
-# # LOCK Y-AXIS INTERACTIVITY: Mouse dragging/zooming only affects X
-# plot.setMouseEnabled(x=True, y=False)
-#
-# # Create an ImageItem and add it to the plot
-# # PyQtGraph expects data in (x, y) format, so a (time, frequency) array works perfectly natively
-# img = pg.ImageItem(dedispersed_data_cpu)
-# plot.addItem(img)
-#
-# # Optional: Add a viridis-like colormap
-# colormap = pg.colormap.get('viridis')
-# img.setColorMap(colormap)
-#
-# # Start the Qt event loop (this pauses the script until you close the window)
-# pg.exec()
-
-# # 5. PLOTTING (CPU)
-# print("---Plotting Waterfall---")
-# plt.figure(figsize=(10, 6))
-# plt.imshow(dedispersed_data_cpu.T, aspect="auto", origin="lower", 
-#            extent=(0, dedispersed_data_cpu.shape[0]*tsamp, freqs_cpu.min(), freqs_cpu.max()), 
-#            cmap="viridis")
-# plt.colorbar(label="Intensity")
-# plt.xlabel('Time (s)')
-# plt.ylabel('Frequency (MHz)')
-# plt.title("Dynamic Spectra")
-# plt.tight_layout()
-# output_filename = "dynamic_spectra_" + filename + ".png"
-# plt.savefig(output_filename, dpi=600)
-# print(f"Saved: {output_filename}")
-# plt.close()
-#
-# print("---Plotting Zoomed Waterfall---")
-# start_samp = int(dedispersed_data_cpu.shape[0] * 0.49)
-# end_samp = int(dedispersed_data_cpu.shape[0] * 0.51)
-#
-# plt.figure(figsize=(10, 6))
-# plt.imshow(dedispersed_data_cpu[start_samp:end_samp].T, aspect="auto", origin="lower", 
-#            extent=(start_samp*tsamp, end_samp*tsamp, freqs_cpu.min(), freqs_cpu.max()), 
-#            cmap="viridis")
-# plt.colorbar(label="Intensity")
-# plt.xlabel('Time (s)')
-# plt.ylabel('Frequency (MHz)')
-# plt.title("Dynamic Spectra zoomed at middle 2%")
-# plt.tight_layout()
-# output_filename = "dynamic_spectra_zoomed_" + filename + ".png"
-# plt.savefig(output_filename, dpi=600)
-# print(f"Saved: {output_filename}")
-# plt.close()
-#
 # print("---Plotting Profile---")
 # plt.figure(figsize=(10, 6))
 # plt.plot(np.linspace(0, 1, n_phase_bins), profile_cpu)
